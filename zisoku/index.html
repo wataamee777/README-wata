@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>加速度センサー時速テスト</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #111; color: #eee; text-align: center; }
+    .box { background: #222; padding: 16px; border-radius: 12px; margin-bottom: 16px; }
+    .val { font-size: 2.2rem; font-weight: bold; color: #4ade80; }
+    button { padding: 12px 24px; font-size: 1.1rem; border-radius: 8px; border: none; background: #3b82f6; color: white; cursor: pointer; margin: 5px; }
+    input { width: 60px; font-size: 1.1rem; text-align: center; padding: 4px; }
+  </style>
+</head>
+<body>
+  <h2>加速度センサー時速チャレンジ</h2>
+  <button id="startBtn">計測スタート</button>
+  <button id="resetBtn" style="background:#ef4444;">速度リセット</button>
+
+  <div class="box">
+    <div>① 遠心力から計算（ブン回し用）</div>
+    <p>腕の長さ（半径）：<input type="number" id="radius" value="0.6" step="0.1"> m</p>
+    <div class="val" id="spinSpeed">0.0 km/h</div>
+    <small>最大記録: <span id="maxSpin">0.0</span> km/h</small>
+  </div>
+
+  <div class="box">
+    <div>② 加速度の積分から計算（直線移動用）</div>
+    <div class="val" id="linearSpeed" style="color:#facc15;">0.0 km/h</div>
+    <small>※数秒で誤差（ドリフト）が暴走するのを体験できるよ</small>
+  </div>
+
+  <script>
+    let lastTime = null;
+    let vx = 0, vy = 0, vz = 0;
+    let maxSpinKmh = 0;
+
+    document.getElementById('resetBtn').onclick = () => {
+      vx = vy = vz = 0;
+      maxSpinKmh = 0;
+      document.getElementById('maxSpin').textContent = '0.0';
+    };
+
+    document.getElementById('startBtn').onclick = async () => {
+      // iOS対策（Android/Chromeではそのまま通る）
+      if (typeof DeviceMotionEvent.requestPermission === 'function') {
+        await DeviceMotionEvent.requestPermission();
+      }
+      lastTime = performance.now();
+      window.addEventListener('devicemotion', handleMotion);
+    };
+
+    function handleMotion(e) {
+      const now = performance.now();
+      const dt = (now - lastTime) / 1000; // 秒に変換
+      lastTime = now;
+
+      // ① 重力込みの加速度（ブン回し遠心力用）
+      const accG = e.accelerationIncludingGravity;
+      if (accG && accG.x !== null) {
+        const totalAcc = Math.hypot(accG.x, accG.y, accG.z);
+        // 静止時の1G(9.8)を引いた分を遠心力とみなす
+        const netAcc = Math.max(0, totalAcc - 9.8);
+        const r = parseFloat(document.getElementById('radius').value) || 0.6;
+        // v = √(a * r) を時速(×3.6)に変換
+        const spinKmh = Math.sqrt(netAcc * r) * 3.6;
+        document.getElementById('spinSpeed').textContent = spinKmh.toFixed(1) + ' km/h';
+
+        if (spinKmh > maxSpinKmh) {
+          maxSpinKmh = spinKmh;
+          document.getElementById('maxSpin').textContent = maxSpinKmh.toFixed(1);
+        }
+      }
+
+      // ② 重力除きの加速度（直線積分用）
+      const acc = e.acceleration;
+      if (acc && acc.x !== null && dt < 0.5) {
+        // 小さすぎるノイズ（0.2以下）は少しカット
+        const ax = Math.abs(acc.x) > 0.2 ? acc.x : 0;
+        const ay = Math.abs(acc.y) > 0.2 ? acc.y : 0;
+        const az = Math.abs(acc.z) > 0.2 ? acc.z : 0;
+
+        vx += ax * dt;
+        vy += ay * dt;
+        vz += az * dt;
+
+        const linearKmh = Math.hypot(vx, vy, vz) * 3.6;
+        document.getElementById('linearSpeed').textContent = linearKmh.toFixed(1) + ' km/h';
+      }
+    }
+  </script>
+</body>
+</html>
